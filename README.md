@@ -103,6 +103,11 @@ feed's mean error by lead time) to the `ghost-data` branch; the server relays it
   GTFS-realtime prediction for the same vehicle (`/api/gtfs-stop`), else corrects NextBus by
   its measured bias. Adjusted times show with a "~".
 
+- **show vehicles NextBus misses:** a vehicle on a trip in GTFS-realtime that NextBus (and
+  apps built on it, like TTC Watch) doesn't list at all is added to the arrival times with an
+  "other feed" tag. The tracker scores these separately (`gtfsonly`); once it has checked 100,
+  the app hides them if 30% or more turned out to be ghosts.
+
 ## Feed-disagreement observer
 
 The TTC's sources don't always agree: an alert may say stops are skipped while the live feed

@@ -32,7 +32,7 @@ console.log('Ghost rate = predicted vehicle never came (or no vehicle assigned a
 console.log('Error = actual minus predicted, minutes (positive = later than predicted).\n');
 for (const scope of ['all', 'streetcar', 'bus']) {
   console.log(`== ${scope}`);
-  for (const b of ['0-5', '5-15', '15-30']) for (const f of ['nextbus', 'gtfsrt']) {
+  for (const b of ['0-5', '5-15', '15-30']) for (const f of ['nextbus', 'gtfsrt', 'gtfsonly']) {
     const r = row(`${f}|${scope}|${b}`);
     if (r) console.log(`  ${b.padEnd(6)} min ahead  ${f.padEnd(8)} n=${String(r.n).padEnd(6)} ghosts ${r.ghost.padEnd(7)} (no vehicle ${r.noVehicle})  mean error ${r.meanErr}  mean |error| ${r.meanAbsErr}`);
   }

@@ -55,6 +55,7 @@
     .arrivals .times { display: flex; flex-wrap: wrap; gap: 2px 14px; }
     .crowd-key { color: #888; font-size: 11px; margin-top: 2px; }
     .arrivals .t { display: inline-flex; flex-direction: column; }
+    .only-tag { font-size: 10px; font-weight: 700; color: #1a5fb4; background: #e7f0fb; border-radius: 3px; padding: 0 4px; margin-top: 1px; width: max-content; }
     .ghost-note { margin-top: 3px; font-size: 11.5px; font-weight: 600; color: #a15c00; }
     .crowd { display: inline-flex; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; color: #6b6b70; white-space: nowrap; }
     .crowd i { display: inline-block; width: 4px; height: 9px; border-radius: 1px; background: #d4d4d8; }
@@ -826,6 +827,13 @@
       return rate >= 0.07 ? { rate, oneIn: Math.max(2, Math.round(1 / rate)) } : null;
     }
 
+    // Show vehicles only GTFS-realtime knows unless the tracker has shown they're mostly ghosts.
+    function gtfsOnlyTrusted() {
+      let checked = 0, ghosts = 0;
+      for (const r of Object.values(ghostStats?.routes || {})) if (r.gtfsonly) { checked += r.gtfsonly.checked; ghosts += r.gtfsonly.ghosts; }
+      return checked < 100 || ghosts / checked < 0.3;
+    }
+
     function ghostNote(route) {
       const risk = ghostRisk(route), detoured = detours.some(d => d.route === route) || detourTrips.some(d => d.route === route);
       if (!risk && !detoured) return '';
@@ -1301,6 +1309,26 @@
           });
         }
       }
+      // Real vehicles only the TTC's GTFS-realtime feed knows (NextBus, and apps built on it like
+      // TTC Watch, don't list them at all): add them to their route's row, marked.
+      if (Array.isArray(gtfsAtStop) && gtfsOnlyTrusted()) for (const g of gtfsAtStop) {
+        if (!g.gtfsOnly || !stop.routes.has(g.r) || g.t < Date.now() || g.t - Date.now() > 45 * 60e3) continue;
+        if (rows.some(r => r.vehicles.includes(g.v))) continue;
+        let row = rows.find(r => r.route === g.r && !/\bbus\b/i.test(r.dir));
+        if (!row) {
+          const dir = (routeDirs.get(g.r) || []).find(d => d.keys.includes(stop.key) && modeOf(g.r, d) === (isStreetcar(g.r) ? 'streetcar' : 'bus'));
+          if (!dir) continue;
+          row = { route: g.r, dir: dir.title, first: Infinity, vehicles: [], preds: [], adj: [], bypassed: bypassed(g.r, dir.title), shuttle: false };
+          rows.push(row);
+        }
+        const i = row.preds.findIndex(sec => sec * 1000 > g.t - Date.now());
+        const at = i < 0 ? row.preds.length : i;
+        row.preds.splice(at, 0, Math.max(0, Math.round((g.t - Date.now()) / 1000)));
+        row.vehicles.splice(at, 0, g.v);
+        row.adj.splice(at, 0, 'only');
+        row.first = Math.min(row.first, row.preds[0]);
+        row.preds = row.preds.slice(0, 4); row.vehicles = row.vehicles.slice(0, 4); row.adj = row.adj.slice(0, 4);
+      }
       rows.sort((a, b) => a.bypassed - b.bypassed || a.first - b.first);
       const servedBy = stop.stopId ? (detourStopIndex.get(stop.stopId) || []) : [];
       const detourHere = servedBy.map(d => `<div class="advisory"><div class="head">The ${escapeHtml(d.route)} detour stops here</div>` +
@@ -1314,9 +1342,11 @@
       if (!rows.length) return `<div class="none">No vehicles predicted right now.</div><div class="updated">Checked ${now}</div>` + advisory;
       return rows.map(r => `<div class="row${r.bypassed ? ' bypassed' : ''}">
           <span class="chip" style="background:${isStreetcar(r.route) && !r.shuttle ? COLORS.streetcar : COLORS.bus}">${escapeHtml(branchCode(r.route, r.dir))}</span>
-          <div><div class="times">${r.preds.map((t, i) => `<span class="t"${r.adj[i] ? ` title="${r.adj[i] === 'gtfs' ? 'From the TTC\'s other prediction feed, which is closer this far out' : 'Adjusted: this feed usually runs optimistic this far out'}"` : ''}>${r.adj[i] ? '~' : ''}${fmt(t)}${crowdTag(r.vehicles[i])}</span>`).join('')}</div>${r.bypassed ? '<span class="flag">Detoured: won\'t stop here</span>' : ''}
+          <div><div class="times">${r.preds.map((t, i) => r.adj[i] === 'only'
+            ? `<span class="t only" title="Streetcar or bus ${escapeHtml(r.vehicles[i])} is only in the TTC's GTFS-realtime feed; NextBus-based apps don't show it">${fmt(t)}<span class="only-tag">other feed</span>${crowdTag(r.vehicles[i])}</span>`
+            : `<span class="t"${r.adj[i] ? ` title="${r.adj[i] === 'gtfs' ? 'From the TTC\'s other prediction feed, which is closer this far out' : 'Adjusted: this feed usually runs optimistic this far out'}"` : ''}>${r.adj[i] ? '~' : ''}${fmt(t)}${crowdTag(r.vehicles[i])}</span>`).join('')}</div>${r.bypassed ? '<span class="flag">Detoured: won\'t stop here</span>' : ''}
           <div class="dir">${escapeHtml((DIR_NAME[dirWord(r.dir)] ? DIR_NAME[dirWord(r.dir)] + ' · ' : '') + branchName([r.route], r.dir))}</div>${ghostNote(r.route)}</div>
-        </div>`).join('') + `<div class="updated">Live · updated ${now} · refreshes every 30s${rows.some(r => r.vehicles.some(v => occupancy[v])) ? ' · bars: how full (TTC data)' : ''}${rows.some(r => r.adj.some(Boolean)) ? ' · ~ adjusted for accuracy' : ''}</div>` + advisory;
+        </div>`).join('') + `<div class="updated">Live · updated ${now} · refreshes every 30s${rows.some(r => r.vehicles.some(v => occupancy[v])) ? ' · bars: how full (TTC data)' : ''}${rows.some(r => r.adj.some(a => a === 'gtfs' || a === 'bias')) ? ' · ~ adjusted for accuracy' : ''}${rows.some(r => r.adj.includes('only')) ? ' · "other feed": a vehicle only the TTC\'s GTFS feed is tracking' : ''}</div>` + advisory;
     }
 
     function escapeHtml(s) {

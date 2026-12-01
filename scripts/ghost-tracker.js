@@ -110,6 +110,10 @@ async function pollNextbus(panel, now) {
 }
 
 async function pollGtfsrt(panel, now) {
+  // Vehicles NextBus doesn't list at all: their GTFS-realtime predictions are also scored as
+  // 'gtfsonly', to learn whether the app should trust them (it shows them, tagged).
+  let nbKnown = null;
+  try { const v = await json(`${NB}&command=vehicleLocations&t=0`); nbKnown = new Set(asArray(v.vehicle).map(x => String(x.id))); } catch { /* skip this round */ }
   try {
     const d = await json(TRIPS);
     for (const e of d.entity || []) {
@@ -119,6 +123,7 @@ async function pollGtfsrt(panel, now) {
         if (!panel.has(String(s.stopId)) || s.scheduleRelationship === 'SKIPPED') continue;
         const t = +(s.arrival?.time || s.departure?.time || 0) * 1000;
         if (t) notePrediction('gtfsrt', String(s.stopId), route, vehicle, trip, t, now);
+        if (t && vehicle && nbKnown && !nbKnown.has(vehicle)) notePrediction('gtfsonly', String(s.stopId), route, vehicle, trip, t, now);
       }
     }
   } catch (e) { console.error('gtfsrt', e.message); }
